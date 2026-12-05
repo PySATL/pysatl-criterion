@@ -23,6 +23,15 @@ Ruff handles linting, import sorting, and formatting. Hooks run the same locked 
 Keep `poetry.lock` in version control and update it when dependencies change. Use
 `poetry add --group lint`, `--group test`, or `--group docs` to add development tools.
 
+The default environment intentionally has no PostgreSQL driver. To run PostgreSQL
+integration tests, install system build prerequisites (`build-essential` and
+`libpq-dev` on Debian/Ubuntu, plus Python headers when needed), then run
+`poetry sync --with dev --extras postgres`. Set `CRITERION_TEST_POSTGRES_URL` to a
+dedicated test database and run `poetry run pytest tests/persistence tests/loader`.
+The server-backed fixtures create and remove isolated schemas and require a user
+allowed to create schemas. Never point these checks at a production database.
+Run `poetry sync --with dev` without extras to return to the base environment.
+
 ### 1. Run unit tests
 
 All unit tests must pass. If a unit test is broken, change your code to 
