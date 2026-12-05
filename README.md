@@ -23,6 +23,44 @@ poetry sync --only main
 ```
 You're all set! You can now import and use the statistical tests in your Python scripts.
 
+### SQLite and optional PostgreSQL support
+
+The base package includes computation and SQLAlchemy/SQLite storage, without a
+PostgreSQL driver:
+
+```bash
+pip install pysatl-criterion
+```
+
+For PostgreSQL, select the `postgres` extra:
+
+```bash
+pip install "pysatl-criterion[postgres]"
+# From a source checkout:
+poetry sync --only main --extras postgres
+```
+
+This extra installs `psycopg2`, built against the system `libpq`. Building requires
+a C compiler, Python development headers, and PostgreSQL development headers with
+`pg_config` on PATH. On Debian/Ubuntu these are typically `build-essential`,
+`python3-dev`, and `libpq-dev`. Runtime environments need `libpq` (usually `libpq5`);
+its development headers and the compiler are needed only during the build.
+
+Use `postgresql://user:password@host/database` or the explicit
+`postgresql+psycopg2://user:password@host/database` SQLAlchemy URL. A missing driver
+raises an error when selecting PostgreSQL; public imports, statistics, and SQLite
+do not require this extra.
+
+Alternatively, install the base package and `psycopg2-binary` manually if a
+self-contained driver wheel is preferable. Do not combine this alternative with
+the `postgres` extra: both distributions install the same `psycopg2` module.
+The package never installs or substitutes drivers during execution.
+
+Applications distributing a full Docker image can include the `postgres` extra
+at build time, so their users only need to configure the PostgreSQL connection.
+In a multi-stage image, compile with `libpq-dev` in the builder and retain `libpq5`
+in the runtime image.
+
 ## PySATL Criterion module usage example:
 
 Statistic calculation example:

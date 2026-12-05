@@ -37,6 +37,11 @@ jobs:
       - name: Install dependencies with Poetry
         run: poetry sync --only main,lint,test
 
+      - name: Verify the base installation has no PostgreSQL driver
+        run: >-
+          poetry run python -c
+          'from importlib.util import find_spec; assert find_spec("psycopg2") is None'
+
       - name: Build distribution
         run: poetry build
 

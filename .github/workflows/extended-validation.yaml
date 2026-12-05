@@ -68,7 +68,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install poetry==2.4.1
-      - run: poetry sync --only main,test
+      - name: Install PostgreSQL build prerequisites
+        run: sudo apt-get update && sudo apt-get install -y build-essential libpq-dev
+      - run: poetry sync --only main,test --extras postgres
+      - name: Verify the selected PostgreSQL driver
+        run: >-
+          poetry run python -c
+          'from importlib.metadata import distributions;
+          names = {d.metadata["Name"].lower().replace("_", "-") for d in distributions()};
+          assert "psycopg2" in names and "psycopg2-binary" not in names'
       - name: Install optional MySQL integration driver
         run: poetry run python -m pip install 'PyMySQL[rsa]==1.1.2'
       - name: Check real database transactions and concurrent writers

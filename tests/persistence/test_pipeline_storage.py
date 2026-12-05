@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import NullPool, QueuePool
 
 from pysatl_criterion.persistence.models.critical_value import CriticalValueModel
 from pysatl_criterion.persistence.models.limit_distribution import LimitDistributionModel
@@ -323,12 +323,24 @@ def test_invalid_limits_fail_before_creating_resources(options):
         StorageConfig(**options)
 
 
-def test_backend_pool_defaults_and_explicit_engine_overrides(database):
-    assert database.engine.pool.size() == 5
-    server = AlchemyDatabase("postgresql+psycopg2://localhost/unused")
+def test_sqlite_pool_defaults(database: AlchemyDatabase) -> None:
+    pool = database.engine.pool
+    assert isinstance(pool, QueuePool)
+    assert pool.size() == 5
+
+
+@pytest.mark.parametrize(
+    "connection_string",
+    ["postgresql://localhost/unused", "postgresql+psycopg2://localhost/unused"],
+)
+def test_postgresql_pool_defaults(connection_string: str) -> None:
+    pytest.importorskip("psycopg2", reason="Install the postgres extra to check PostgreSQL pools")
+    server = AlchemyDatabase(connection_string)
     try:
-        assert server.engine.pool.size() == 30
-        assert server.engine.pool._max_overflow == 0
+        pool = server.engine.pool
+        assert isinstance(pool, QueuePool)
+        assert pool.size() == 30
+        assert pool._max_overflow == 0
     finally:
         server.dispose()
 

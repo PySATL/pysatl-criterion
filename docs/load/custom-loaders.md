@@ -101,6 +101,13 @@ sessions from the shared pool. For example, pass
 `StorageConfig(max_workers=30, pool_size=10, max_overflow=0)` to allow 30 compute
 workers while limiting that engine to 10 simultaneous database connections.
 Database URLs select the driver; install the corresponding driver separately.
+For PostgreSQL, install `pysatl-criterion[postgres]` (or use
+`poetry sync --only main --extras postgres` in a checkout). This optional extra
+uses `psycopg2` with the system `libpq`; compilation requires a C compiler, Python
+headers, and `libpq-dev`/`pg_config`, while runtime needs `libpq5` on Debian/Ubuntu.
+Both `postgresql://...` and `postgresql+psycopg2://...` select this driver.
+SQLite works with the base installation and does not require PostgreSQL support.
+Do not install `psycopg2` alongside `psycopg2-binary`, which supplies the same module.
 Existing `AlchemyDatabase(..., **engine_options)` arguments remain supported and
 override configuration-derived engine options. Explicit pool/poolclass options
 retain responsibility for their own concurrency behavior.
