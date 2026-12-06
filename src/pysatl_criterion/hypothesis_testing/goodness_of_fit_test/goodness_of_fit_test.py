@@ -1,13 +1,23 @@
+from decimal import Decimal
+
 from typing_extensions import override
 
 from pysatl_criterion.hypothesis_testing.alternative_factory.alternative_factories import (
     AbstractAlternativeFactory,
+    LeftAlternativeFactory,
+    RightAlternativeFactory,
+    TwoSidedAlternativeFactory,
+)
+from pysatl_criterion.hypothesis_testing.critical_values.provider import (
+    AbstractCriticalValueProvider,
+    ResolverCriticalValueProvider,
 )
 from pysatl_criterion.hypothesis_testing.limit_distribution.base import (
     AbstractLimitDistributionResolver,
     MonteCarloLimitDistributionResolver,
 )
 from pysatl_criterion.hypothesis_testing.model import DecisionMethod, TestResult
+from pysatl_criterion.statistics.alternative import AlternativeType
 from pysatl_criterion.statistics.goodness_of_fit.goodness_of_fit_statistic import (
     AbstractGoodnessOfFitStatistic,
 )
@@ -68,15 +78,23 @@ class CriticalValueDecisionMethod(DecisionMethod):
     Decision method that rejects a hypothesis using critical values and a critical area.
     """
 
-    def __init__(self, resolver: AbstractLimitDistributionResolver | None = None) -> None:
-        """
-        Initialize the critical value decision method.
+    def __init__(
+        self,
+        resolver: AbstractLimitDistributionResolver | None = None,
+        *,
+        provider: AbstractCriticalValueProvider | None = None,
+    ) -> None:
+        """Reuse a persistent provider or retain the existing resolver-based API.
 
-        :param resolver: limit distribution resolver. Uses Monte Carlo resolver by default.
+        Supplying both dependencies is ambiguous and rejected. The default
+        provider uses the same existing Monte Carlo resolver and calculators.
         """
-        if resolver is None:
-            resolver = MonteCarloLimitDistributionResolver(10_000)
-        self.resolver = resolver
+        if resolver is not None and provider is not None:
+            raise ValueError("Supply a resolver or a critical-value provider, not both")
+        self.resolver = (
+            resolver if resolver is not None else MonteCarloLimitDistributionResolver(10_000)
+        )
+        self._provider = provider
 
     @override
     def decide(
@@ -95,15 +113,25 @@ class CriticalValueDecisionMethod(DecisionMethod):
         :param sample_size: observed sample size.
         :return: test result with critical value and rejection flag.
         """
-        limit_distribution = self.resolver.resolve(statistic, sample_size)
-        factory = AbstractAlternativeFactory.get_concrete_factory(statistic.alternative().type())
-        calculator = factory.get_critical_value_calculator()
-
-        if limit_distribution is None:
-            raise ValueError("Limit distribution cannot be None.")
-
-        critical_value = calculator.calculate(limit_distribution, significance_level)
-        region = factory.get_critical_area(critical_value)
+        provider = (
+            self._provider
+            if self._provider is not None
+            else ResolverCriticalValueProvider(self.resolver)
+        )
+        critical_value = provider.critical_value(
+            statistic, sample_size, Decimal(str(significance_level))
+        )
+        alternative = statistic.alternative().type()
+        if isinstance(critical_value, tuple):
+            if alternative != AlternativeType.TWO_TAILED:
+                raise ValueError("Two bounds require a two-tailed alternative")
+            region = TwoSidedAlternativeFactory().get_critical_area(critical_value)
+        elif alternative == AlternativeType.LEFT:
+            region = LeftAlternativeFactory().get_critical_area(critical_value)
+        elif alternative == AlternativeType.RIGHT:
+            region = RightAlternativeFactory().get_critical_area(critical_value)
+        else:
+            raise ValueError("A two-tailed alternative requires two bounds")
 
         return TestResult(
             statistic=statistic_value,

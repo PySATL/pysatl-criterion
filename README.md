@@ -185,3 +185,6 @@ poetry run pre-commit run --all-files --color always --verbose --show-diff-on-fa
 ## License
 
 This project is licensed under the terms of the **Apache License 2.0** license. See the [LICENSE](LICENSE) for more information.
+
+See [persistent critical-value calculations](docs/persistent-critical-values.md) for
+the shared experiment/test API, resolver composition, and historical result reads.

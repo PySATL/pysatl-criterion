@@ -6,6 +6,7 @@ edit_uri: edit/main/docs/
 use_directory_urls: True
 nav:
     - Home: index.md
+    - Persistent critical values: persistent-critical-values.md
     - Loading distributions:
         - Usage guide: load/index.md
         - Examples: load/examples.md

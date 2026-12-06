@@ -60,6 +60,37 @@ class AlchemyLimitDistributionStorage(AlchemyStorage, ILimitDistributionStorage)
         ).scalar_one_or_none()
         return result.to_model() if result is not None else None
 
+    def get_bounded(
+        self, query: DistributionKey, *, minimum: int, maximum: int
+    ) -> LimitDistributionModel | None:
+        """Reject oversized stored populations before decoding their compressed values."""
+        if not 0 < minimum <= maximum:
+            raise ValueError("Statistic limits must be positive and ordered")
+        conditions = (
+            LimitDistributionORM.criterion_code_hash == criterion_code_hash(query.criterion_code),
+            LimitDistributionORM.criterion_parameters_hash
+            == criterion_parameters_hash(query.criterion_parameters),
+            LimitDistributionORM.criterion_configuration_hash
+            == configuration_hash(query.criterion_configuration),
+            LimitDistributionORM.sample_size == query.sample_size,
+        )
+        count = self._session.execute(
+            select(LimitDistributionORM.monte_carlo_count).where(*conditions)
+        ).scalar_one_or_none()
+        if count is None:
+            return None
+        if not minimum <= count <= maximum:
+            raise ValueError("Distribution count is outside configured statistic limits")
+        # The count predicate also guards a replacement between the two reads.
+        row = self._session.execute(
+            select(LimitDistributionORM)
+            .where(*conditions, LimitDistributionORM.monte_carlo_count == count)
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if row is None:
+            raise RuntimeError("Distribution changed during bounded read")
+        return row.to_model()
+
     def get_batch(
         self,
         query: LimitDistributionFilter,

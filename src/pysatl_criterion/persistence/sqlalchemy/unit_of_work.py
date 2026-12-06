@@ -6,6 +6,9 @@ from typing_extensions import Self
 from pysatl_criterion.persistence.sqlalchemy.stores.critical_value import (
     AlchemyCriticalValueStorage,
 )
+from pysatl_criterion.persistence.sqlalchemy.stores.distribution_calculation import (
+    AlchemyDistributionCalculationStorage,
+)
 from pysatl_criterion.persistence.sqlalchemy.stores.limit_distribution import (
     AlchemyLimitDistributionStorage,
 )
@@ -25,6 +28,7 @@ class AlchemyUnitOfWork(IUnitOfWork):
         self._session = self._session_factory(close_resets_only=False)
         self.limit_distributions = AlchemyLimitDistributionStorage(self._session)
         self.critical_values = AlchemyCriticalValueStorage(self._session)
+        self.distribution_calculations = AlchemyDistributionCalculationStorage(self._session)
         return self
 
     def __exit__(

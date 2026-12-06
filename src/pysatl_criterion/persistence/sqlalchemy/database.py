@@ -79,6 +79,7 @@ class AlchemyDatabase:
         # Register all tables before create_all, regardless of store import order.
         from pysatl_criterion.persistence.sqlalchemy.models import (
             critical_value,  # noqa: F401
+            distribution_calculation,  # noqa: F401
             limit_distribution,  # noqa: F401
         )
         from pysatl_criterion.persistence.sqlalchemy.schema import require_configuration_schema

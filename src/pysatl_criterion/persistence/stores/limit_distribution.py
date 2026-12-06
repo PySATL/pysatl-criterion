@@ -17,6 +17,17 @@ class ILimitDistributionStorage(
     critical values for changed distributions in the same unit of work.
     """
 
+    def get_bounded(
+        self, query: DistributionKey, *, minimum: int, maximum: int
+    ) -> LimitDistributionModel | None:
+        """Read within explicit source-count limits; backends may check metadata first."""
+        if not 0 < minimum <= maximum:
+            raise ValueError("Statistic limits must be positive and ordered")
+        result = self.get(query)
+        if result is not None and not minimum <= result.monte_carlo_count <= maximum:
+            raise ValueError("Distribution count is outside configured statistic limits")
+        return result
+
     @abstractmethod
     def get_batch(
         self,
