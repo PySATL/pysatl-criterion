@@ -1021,7 +1021,7 @@ class LooneyGulledgeNormalityGofStatistic(AbstractNormalityGofStatistic):
         # zi
         zi = self._normal_order_statistic(
             x_data=x_data,
-            weighted=False,  # TODO: False or True
+            weighted=False,
         )
 
         # calculating the stats
@@ -4145,7 +4145,6 @@ class BHSNormalityGofStatistic(AbstractNormalityGofStatistic):
     def stat16(self, x):
         return self.do_execute_statistic(x, self._medcouple)
 
-    # TODO: refactor
     def mc_c_d(self, z, eps, iter_):
         """Compute the exact medcouple; compatibility arguments do not tune it.
 

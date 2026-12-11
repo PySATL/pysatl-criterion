@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -29,6 +30,9 @@ def _open_database(
         database.dispose()
 
 
+logger = logging.getLogger(__name__)
+
+
 class DistributionLoader:
     """Load all selected distributions before transferring their cached critical values.
 
@@ -55,7 +59,7 @@ class DistributionLoader:
     def load(
         self, query: LimitDistributionFilter | None = None, *, batch_size: int = 100
     ) -> DistributionLoadResult:
-        """Apply the same distribution filter to both stages and print one final summary.
+        """Apply the same distribution filter to both stages and log one final summary.
 
         Without a query, transfer all distributions and their cached values.
         A CriticalValueFilter additionally restricts cached levels and alternatives.
@@ -96,7 +100,7 @@ class DistributionLoader:
             )
         result = DistributionLoadResult(distributions, critical_values)
         record_label = "record" if result.saved_count == 1 else "records"
-        print(
+        logger.info(
             f"Loaded {result.saved_count} {record_label} "
             f"(limit distributions: {distributions.saved_count}, "
             f"critical values: {critical_values.saved_count}; "

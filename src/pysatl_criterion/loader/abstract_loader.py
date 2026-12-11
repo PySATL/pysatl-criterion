@@ -1,3 +1,4 @@
+import logging
 from abc import ABC, abstractmethod
 from typing import Generic, TypeVar
 
@@ -11,8 +12,14 @@ Q = TypeVar("Q")
 F = TypeVar("F", bound=LimitDistributionFilter)
 
 
+logger = logging.getLogger(__name__)
+
+
 class AbstractLoader(ABC, Generic[M, Q, F]):
     """Share batch transfer and counting between concrete store loaders.
+
+    Summaries use the module logger at INFO level. The legacy ``print_summary``
+    argument controls summary logging; this loader does not configure handlers.
 
     The source needs only reading and the destination only writing. Use a transactional writer
     adapter at the destination to invalidate critical values along with distribution updates.
@@ -54,7 +61,7 @@ class AbstractLoader(ABC, Generic[M, Q, F]):
         result = LoadResult(fetched_count, saved_count, list(missing_codes))
         if self._print_summary:
             record_label = "record" if result.saved_count == 1 else "records"
-            print(
+            logger.info(
                 f"Loaded {result.saved_count} {record_label} "
                 f"(fetched: {result.fetched_count}, skipped: {result.skipped_count})."
             )

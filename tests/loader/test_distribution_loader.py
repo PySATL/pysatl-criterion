@@ -40,13 +40,24 @@ def loader(setup):
     )
 
 
+def _summary_output(caplog, capsys):
+    assert capsys.readouterr().out == ""
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("pysatl_criterion.loader.")
+    ]
+    caplog.clear()
+    return "".join(message + "\n" for message in messages)
+
+
 def test_base_loader_is_abstract(setup):
     with pytest.raises(TypeError, match="abstract"):
         AbstractLoader(setup.remote_reader, setup.local_writer)
 
 
 def test_facade_finishes_distributions_before_reading_critical_values(
-    setup, loader, model, monkeypatch, capsys
+    setup, loader, model, monkeypatch, capsys, caplog
 ):
     models = [replace(model, sample_size=size) for size in range(100, 105)]
     setup.remote_service.save_distributions(models)
@@ -72,7 +83,7 @@ def test_facade_finishes_distributions_before_reading_critical_values(
     assert result.limit_distributions.saved_count == 5
     assert result.critical_values.saved_count == 5
     assert (result.fetched_count, result.saved_count, result.skipped_count) == (10, 10, 0)
-    assert capsys.readouterr().out == (
+    assert _summary_output(caplog, capsys) == (
         "Loaded 10 records (limit distributions: 5, critical values: 5; fetched: 10, skipped: 0).\n"
     )
     with setup.local_uow() as uow:
@@ -80,7 +91,9 @@ def test_facade_finishes_distributions_before_reading_critical_values(
     assert stored == values
 
 
-def test_unchanged_distributions_still_load_missing_critical_values(setup, loader, model, capsys):
+def test_unchanged_distributions_still_load_missing_critical_values(
+    setup, loader, model, capsys, caplog
+):
     setup.remote_service.save_distribution(model)
     setup.local_service.save_distribution(model)
     value = setup.remote_service.get_critical_value(
@@ -94,12 +107,12 @@ def test_unchanged_distributions_still_load_missing_critical_values(setup, loade
     assert (result.fetched_count, result.saved_count, result.skipped_count) == (2, 1, 1)
     query = CriticalValueLookupQuery(model.key, 1000, Decimal("0.05"), AlternativeType.RIGHT)
     assert CriticalValueReader(setup.local_uow).get(query) == value
-    assert capsys.readouterr().out == (
+    assert _summary_output(caplog, capsys) == (
         "Loaded 1 record (limit distributions: 0, critical values: 1; fetched: 2, skipped: 1).\n"
     )
     repeated = loader.load(LimitDistributionFilter())
     assert (repeated.fetched_count, repeated.saved_count, repeated.skipped_count) == (2, 0, 2)
-    assert capsys.readouterr().out == (
+    assert _summary_output(caplog, capsys) == (
         "Loaded 0 records (limit distributions: 0, critical values: 0; fetched: 2, skipped: 2).\n"
     )
 
@@ -199,7 +212,9 @@ def test_facade_preserves_code_and_parameter_pairs_across_batches(
     assert all(value in values for value in expected_values)
 
 
-def test_distribution_error_prevents_critical_value_stage(setup, loader, model, mocker, capsys):
+def test_distribution_error_prevents_critical_value_stage(
+    setup, loader, model, mocker, capsys, caplog
+):
     def source_batches(reader, query, *, batch_size):
         yield [model]
         raise ConnectionError("distribution source failed")
@@ -212,11 +227,11 @@ def test_distribution_error_prevents_critical_value_stage(setup, loader, model, 
 
     critical_load.assert_not_called()
     assert setup.local_reader.get(model.key) == model
-    assert capsys.readouterr().out == ""
+    assert _summary_output(caplog, capsys) == ""
 
 
 def test_critical_value_error_keeps_distributions_and_prior_batches(
-    setup, loader, model, monkeypatch, capsys
+    setup, loader, model, monkeypatch, capsys, caplog
 ):
     models = [model, replace(model, sample_size=101)]
     setup.remote_service.save_distributions(models)
@@ -240,10 +255,10 @@ def test_critical_value_error_keeps_distributions_and_prior_batches(
     assert [setup.local_reader.get(m.key) for m in models] == models
     with setup.local_uow() as uow:
         assert uow.critical_values.get_batch(CriticalValueFilter()) == values[:1]
-    assert capsys.readouterr().out == ""
+    assert _summary_output(caplog, capsys) == ""
 
 
-def test_empty_transfer_reports_zero_once(loader, capsys):
+def test_empty_transfer_reports_zero_once(loader, capsys, caplog):
     result = loader.load(
         LimitDistributionFilter(criteria=[CriterionFilter("missing"), CriterionFilter("missing")])
     )
@@ -251,13 +266,13 @@ def test_empty_transfer_reports_zero_once(loader, capsys):
     assert result.fetched_count == result.saved_count == result.skipped_count == 0
     assert result.limit_distributions.not_found_codes == ["missing"]
     assert result.critical_values.not_found_codes == ["missing"]
-    assert capsys.readouterr().out == (
+    assert _summary_output(caplog, capsys) == (
         "Loaded 0 records (limit distributions: 0, critical values: 0; fetched: 0, skipped: 0).\n"
     )
 
 
 @pytest.mark.parametrize("batch_size", [0, -1])
-def test_invalid_batch_size_opens_no_transactions(mocker, capsys, batch_size):
+def test_invalid_batch_size_opens_no_transactions(mocker, capsys, caplog, batch_size):
     database = mocker.patch("pysatl_criterion.loader.distribution_loader.AlchemyDatabase")
     loader = DistributionLoader(remote="sqlite:///:memory:", local="sqlite:///:memory:")
 
@@ -265,7 +280,7 @@ def test_invalid_batch_size_opens_no_transactions(mocker, capsys, batch_size):
         loader.load(LimitDistributionFilter(), batch_size=batch_size)
 
     database.assert_not_called()
-    assert capsys.readouterr().out == ""
+    assert _summary_output(caplog, capsys) == ""
 
 
 @pytest.mark.parametrize("use_default_remote", [False, True])
@@ -318,7 +333,9 @@ def test_url_connections_create_local_tables_and_release_resources(
         ("invalid-url", ArgumentError, 1),
     ],
 )
-def test_url_connections_are_released_on_failure(mocker, capsys, local_url, error, disposed_count):
+def test_url_connections_are_released_on_failure(
+    mocker, capsys, caplog, local_url, error, disposed_count
+):
     # The first case reaches an empty remote database; the second fails while opening local.
     dispose = mocker.spy(AlchemyDatabase, "dispose")
     loader = DistributionLoader(remote="sqlite:///:memory:", local=local_url)
@@ -327,4 +344,4 @@ def test_url_connections_are_released_on_failure(mocker, capsys, local_url, erro
         loader.load(LimitDistributionFilter())
 
     assert dispose.call_count == disposed_count
-    assert capsys.readouterr().out == ""
+    assert _summary_output(caplog, capsys) == ""

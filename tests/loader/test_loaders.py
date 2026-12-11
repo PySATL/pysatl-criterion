@@ -31,6 +31,17 @@ from pysatl_criterion.persistence.stores.base import IBulkStoreReader, IBulkStor
 from pysatl_criterion.statistics.alternative import AlternativeType
 
 
+def _summary_output(caplog, capsys):
+    assert capsys.readouterr().out == ""
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("pysatl_criterion.loader.")
+    ]
+    caplog.clear()
+    return "".join(message + "\n" for message in messages)
+
+
 def test_bulk_load_all_variants_in_batches(setup, model, mocker):
     models = [
         model,
@@ -192,7 +203,7 @@ def test_bulk_filter_controls_loaded_parameters_sizes_and_quality(setup, model):
     assert list(setup.local_reader.iter_batches(LimitDistributionFilter())) == [[models[1]]]
 
 
-def test_empty_source_does_not_write(setup, mocker, capsys):
+def test_empty_source_does_not_write(setup, mocker, capsys, caplog):
     write = mocker.spy(setup.local_writer, "bulk_insert")
     result = setup.loader.load(
         LimitDistributionFilter(criteria=[CriterionFilter("missing"), CriterionFilter("missing")])
@@ -200,7 +211,7 @@ def test_empty_source_does_not_write(setup, mocker, capsys):
     assert result.fetched_count == result.saved_count == 0
     assert result.not_found_codes == ["missing"]
     write.assert_not_called()
-    assert capsys.readouterr().out == "Loaded 0 records (fetched: 0, skipped: 0).\n"
+    assert _summary_output(caplog, capsys) == "Loaded 0 records (fetched: 0, skipped: 0).\n"
 
 
 def test_destination_writer_invalidates_critical_values(setup, model):
@@ -243,7 +254,9 @@ def test_loader_needs_only_read_and_write_capabilities(model, mocker):
     assert not hasattr(destination, "get")
 
 
-def test_loader_writes_before_requesting_next_batch_and_combines_results(model, mocker, capsys):
+def test_loader_writes_before_requesting_next_batch_and_combines_results(
+    model, mocker, capsys, caplog
+):
     source = mocker.Mock(spec=IBulkStoreReader)
     destination = mocker.Mock(spec=IBulkStoreWriter)
     other = replace(model, criterion_code="ad")
@@ -265,7 +278,7 @@ def test_loader_writes_before_requesting_next_batch_and_combines_results(model, 
     assert result.not_found_codes == ["missing"]
     source.iter_batches.assert_called_once_with(query, batch_size=1)
     assert destination.bulk_insert.call_args_list == [mocker.call([model]), mocker.call([other])]
-    assert capsys.readouterr().out == "Loaded 1 record (fetched: 2, skipped: 1).\n"
+    assert _summary_output(caplog, capsys) == "Loaded 1 record (fetched: 2, skipped: 1).\n"
 
 
 def test_failed_batch_rolls_back_with_cache_and_keeps_prior_commits(setup, model, mocker):
@@ -329,14 +342,14 @@ def test_later_source_error_keeps_saved_batches(setup, model, mocker):
     assert setup.local_reader.get(model.key) == model
 
 
-def test_write_error_is_not_reported_as_success(model, mocker, capsys):
+def test_write_error_is_not_reported_as_success(model, mocker, capsys, caplog):
     source = mocker.Mock(spec=IBulkStoreReader)
     source.iter_batches.return_value = iter([[model]])
     destination = mocker.Mock(spec=IBulkStoreWriter)
     destination.bulk_insert.side_effect = RuntimeError("write failed")
     with pytest.raises(RuntimeError, match="write failed"):
         LimitDistributionLoader(source, destination).load(LimitDistributionFilter())
-    assert capsys.readouterr().out == ""
+    assert _summary_output(caplog, capsys) == ""
 
 
 def test_source_error_propagates_without_writing(mocker):
@@ -348,7 +361,7 @@ def test_source_error_propagates_without_writing(mocker):
     destination.bulk_insert.assert_not_called()
 
 
-def test_load_critical_values_across_the_complete_primary_key(setup, model, capsys):
+def test_load_critical_values_across_the_complete_primary_key(setup, model, capsys, caplog):
     distributions = [
         replace(model, criterion_code=code, criterion_parameters=params, sample_size=size)
         for code in ("ks", "ad")
@@ -370,13 +383,13 @@ def test_load_critical_values_across_the_complete_primary_key(setup, model, caps
     query = CriticalValueFilter(
         criteria=[CriterionFilter(code) for code in ("missing", "ad", "ks", "missing")]
     )
-    capsys.readouterr()
+    _summary_output(caplog, capsys)
 
     result = loader.load(query, batch_size=5)
 
     assert (result.fetched_count, result.saved_count, result.skipped_count) == (48, 48, 0)
     assert result.not_found_codes == ["missing"]
-    assert capsys.readouterr().out == "Loaded 48 records (fetched: 48, skipped: 0).\n"
+    assert _summary_output(caplog, capsys) == "Loaded 48 records (fetched: 48, skipped: 0).\n"
     reader = CriticalValueReader(setup.local_uow)
     copied = [value for batch in reader.iter_batches(query, batch_size=5) for value in batch]
     expected = sorted(
@@ -392,7 +405,7 @@ def test_load_critical_values_across_the_complete_primary_key(setup, model, caps
     assert copied == expected
     result = loader.load(query, batch_size=5)
     assert (result.fetched_count, result.saved_count, result.skipped_count) == (48, 0, 48)
-    assert capsys.readouterr().out == "Loaded 0 records (fetched: 48, skipped: 48).\n"
+    assert _summary_output(caplog, capsys) == "Loaded 0 records (fetched: 48, skipped: 48).\n"
 
 
 @pytest.mark.parametrize("local_count", [None, 500, 1000, 2000])
@@ -506,7 +519,7 @@ def test_critical_value_transfer_closes_source_sessions_and_commits_batches(setu
     assert all(uow._session is None for uow in units_of_work)
 
 
-def test_failed_critical_value_batch_keeps_prior_commits(setup, model, mocker, capsys):
+def test_failed_critical_value_batch_keeps_prior_commits(setup, model, mocker, capsys, caplog):
     setup.remote_service.save_distribution(model)
     setup.local_service.save_distribution(model)
     for level in (Decimal("0.05"), Decimal("0.1"), Decimal("0.2")):
@@ -528,7 +541,7 @@ def test_failed_critical_value_batch_keeps_prior_commits(setup, model, mocker, c
     with pytest.raises(RuntimeError, match="critical value batch failed"):
         loader.load(CriticalValueFilter(), batch_size=1)
 
-    assert capsys.readouterr().out == ""
+    assert _summary_output(caplog, capsys) == ""
     values = [
         value
         for batch in CriticalValueReader(setup.local_uow).iter_batches(CriticalValueFilter())
@@ -560,3 +573,10 @@ def test_critical_value_readers_reject_nonpositive_batch_size(setup, mocker, bat
 def test_critical_value_filter_rejects_invalid_options(kwargs):
     with pytest.raises(ValueError):
         CriticalValueFilter(**kwargs)
+
+
+def test_summary_can_be_disabled_without_writing_stdout(setup, model, caplog, capsys):
+    setup.remote_service.save_distribution(model)
+    loader = LimitDistributionLoader(setup.remote_reader, setup.local_writer, print_summary=False)
+    assert loader.load(LimitDistributionFilter()).saved_count == 1
+    assert _summary_output(caplog, capsys) == ""
