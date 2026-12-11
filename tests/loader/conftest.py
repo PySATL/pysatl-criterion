@@ -1,3 +1,4 @@
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -42,3 +43,8 @@ def setup():
 @pytest.fixture
 def model():
     return LimitDistributionModel("ks", {}, 100, 1000, [1.0, 2.0])
+
+
+@pytest.fixture(autouse=True)
+def capture_loader_summaries(caplog):
+    caplog.set_level(logging.INFO, logger="pysatl_criterion.loader")
