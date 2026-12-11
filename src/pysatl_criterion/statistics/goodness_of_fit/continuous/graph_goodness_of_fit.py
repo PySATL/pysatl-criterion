@@ -63,6 +63,14 @@ class AbstractGraphTestStatistic(AbstractGoodnessOfFitStatistic, ABC):
 
     @staticmethod
     def _compute_dist(rvs: list[float]) -> float:
+        """Return the default proximity radius of one tenth of the sample range.
+
+        Distribution families may override this method to define their own
+        normalization, or transform observations before using this default.
+
+        :param rvs: nonempty sample in the space used to build the graph.
+        :return: default proximity radius.
+        """
         return (max(rvs) - min(rvs)) / 10
 
 
