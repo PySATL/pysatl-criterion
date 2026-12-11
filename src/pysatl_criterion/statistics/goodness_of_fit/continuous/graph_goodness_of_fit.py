@@ -62,7 +62,7 @@ class AbstractGraphTestStatistic(AbstractGoodnessOfFitStatistic, ABC):
         return adjacency_list
 
     @staticmethod
-    def _compute_dist(rvs: list[float]) -> float:  # TODO (normalize for different distributions)
+    def _compute_dist(rvs: list[float]) -> float:
         return (max(rvs) - min(rvs)) / 10
 
 
