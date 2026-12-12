@@ -67,8 +67,9 @@ Statistic calculation example:
 ```python
 from pysatl_criterion.distribution import NormalDistributionDescriptor
 
-# import needed criterion from pysatl_criterion
-from pysatl_criterion.statistics import KolmogorovSmirnovNormalityGofStatistic
+from pysatl_criterion.statistics.goodness_of_fit.continuous.normal import (
+    KolmogorovSmirnovNormalityGofStatistic,
+)
 
 
 # make a criterion object
@@ -129,7 +130,7 @@ Issues labeled [good first issue](https://github.com/PySATL/pysatl-criterion/lab
 
 **Note** before starting any major new feature work, *please open an issue describing what you are planning to do*. This will ensure that interested parties can give valuable feedback on the feature, and let others know that you are working on it.
 
-**Important:** Always create your PR against the `develop` branch, not `stable`.
+**Important:** Open pull requests against the `main` branch.
 
 
 ## Software requirements

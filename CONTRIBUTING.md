@@ -6,7 +6,7 @@ Feel like our lib is missing a feature? We welcome your pull requests!
 
 Few pointers for contributions:
 
-- Create your PR against the `develop` branch, not `stable`.
+- Open pull requests against the `main` branch.
 - New features need to contain unit tests, must conform to PEP8 (max-line-length = 100) and should be documented with the introduction PR.
 - PR's can be declared as `[WIP]` - which signify Work in Progress Pull Requests (which are not finished).
 
@@ -154,7 +154,5 @@ Contributors may be given commit privileges. Preference will be given to those w
 2. Coding style that the other core committers find simple, minimal, and clean.
 3. Access to resources for cross-platform development and testing.
 4. Time to devote to the project regularly.
-
-Being a Committer does not grant write permission on `develop` or `stable` for security reasons.
 
 After being Committer for some time, a Committer may be named Core Committer and given full repository access.
