@@ -6,6 +6,12 @@ on:
       - main
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy
+        required: true
+        type: string
 
 
 # disable permissions for all of the available permissions
@@ -22,6 +28,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -51,9 +58,21 @@ jobs:
           poetry run mike deploy ${{ github.ref_name }} latest --push --update-aliases
 
       - name: Build and push Mike - Release
-        if: ${{ github.event_name == 'release' }}
+        if: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          poetry run mike deploy ${{ github.ref_name }} stable --push --update-aliases
+          versions=$(poetry run mike list --json)
+          legacy_stable=$(python3 -c '
+          import json
+          import sys
+          print(any(entry["version"] == "stable" for entry in json.load(sys.stdin)))
+          ' <<< "$versions")
+          if [[ "$legacy_stable" == True ]]; then
+            # Replace the legacy version locally, then push the new alias with the release.
+            poetry run mike delete stable
+          fi
+          poetry run mike deploy "$RELEASE_TAG" stable --push --update-aliases
 
       - name: Show mike versions
         run: |
