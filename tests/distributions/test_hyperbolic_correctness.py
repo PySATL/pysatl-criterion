@@ -116,14 +116,137 @@ def test_cdf_numerical_failures_are_explicit(monkeypatch, cls, values):
         cls(parameters_for(cls)).execute_statistic([0.0, 1.0])
 
 
-def test_ad_tail_underflow_is_not_mathematical_infinity(monkeypatch):
+@pytest.mark.parametrize(("method", "sample"), [("cdf", [-1000.0]), ("sf", [1000.0])])
+def test_ad_tail_underflow_is_not_mathematical_infinity(monkeypatch, method, sample):
     monkeypatch.setattr(
         hyperbolic.hyperbolic_statistics.scipy_stats.genhyperbolic,
-        "logcdf",
-        lambda *a, **k: np.array([-np.inf]),
+        method,
+        lambda *a, **k: np.array([0.0]),
     )
     with pytest.raises(FloatingPointError, match="underflowed"):
-        CLASSES[2](parameters_for(CLASSES[2])).execute_statistic([-1000.0])
+        CLASSES[2](parameters_for(CLASSES[2])).execute_statistic(sample)
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        (2.0, 0.3, 1.5, -0.5),
+        (1.0, 0.0, 1.0, 0.0),
+        (1.8, -1.2, 0.7, 0.8),
+        (1.0, 0.9, 0.4, -1.0),
+        (1.0, 0.999, 0.5, 0.0),
+        (1.0, -0.999, 0.5, 0.0),
+    ],
+)
+def test_log_probabilities_match_scipy_across_tails(parameters):
+    from scipy import stats
+
+    alpha, beta, delta, mu = parameters
+    criterion = CLASSES[2](parameters_for(CLASSES[2], alpha=alpha, beta=beta, delta=delta, mu=mu))
+    sample = np.sort(mu + np.array([-20.0, -3.0, -0.5, 0.0, 0.5, 3.0, 20.0]))
+    scipy_params = {
+        "p": 1.0,
+        "a": alpha * delta,
+        "b": beta * delta,
+        "loc": mu,
+        "scale": delta,
+    }
+    log_cdf, log_sf = criterion._log_probabilities(sample)
+    expected_log_cdf = stats.genhyperbolic.logcdf(sample, **scipy_params)
+    expected_log_sf = stats.genhyperbolic.logsf(sample, **scipy_params)
+    np.testing.assert_allclose(log_cdf, expected_log_cdf, rtol=1e-12, atol=1e-13)
+    np.testing.assert_allclose(log_sf, expected_log_sf, rtol=1e-12, atol=1e-13)
+
+
+def test_log_probabilities_fallback_when_bessel_ratio_nonfinite(monkeypatch):
+    from scipy import stats
+
+    params = {"alpha": 2.0, "beta": 0.6, "delta": 1.2, "mu": -0.3}
+    criterion = CLASSES[2](parameters_for(CLASSES[2], **params))
+    sample = np.array([-10.0, -1.0, 0.0, 1.0, 10.0])
+    scipy_params = {
+        "p": 1.0,
+        "a": params["alpha"] * params["delta"],
+        "b": params["beta"] * params["delta"],
+        "loc": params["mu"],
+        "scale": params["delta"],
+    }
+    monkeypatch.setattr(
+        hyperbolic.hyperbolic_statistics.scipy_special, "kve", lambda *args, **kwargs: np.nan
+    )
+    log_cdf, log_sf = criterion._log_probabilities(sample)
+    np.testing.assert_allclose(
+        log_cdf, stats.genhyperbolic.logcdf(sample, **scipy_params), rtol=1e-12, atol=1e-13
+    )
+    np.testing.assert_allclose(
+        log_sf, stats.genhyperbolic.logsf(sample, **scipy_params), rtol=1e-12, atol=1e-13
+    )
+
+
+def test_log_probabilities_large_scaled_shape_uses_stable_split():
+    # d = sqrt(a^2 - b^2) > 709 underflows unscaled kv(p, d) in SciPy's mean()/ppf().
+    params = {"alpha": 156.78, "beta": 1.79, "delta": 7.79, "mu": 0.414}
+    sample = np.linspace(0.05, 0.95, 25)
+    for cls in (
+        hyperbolic.AndersonDarlingHyperbolicGofStatistic,
+        hyperbolic.LiaoShimokawaHyperbolicGofStatistic,
+    ):
+        criterion = cls(parameters_for(cls, **params))
+        log_cdf, log_sf = criterion._log_probabilities(sample)
+        assert np.all(np.isfinite(log_cdf)) and np.all(log_cdf <= 0.0)
+        assert np.all(np.isfinite(log_sf)) and np.all(log_sf <= 0.0)
+        assert np.all(np.diff(log_cdf) >= 0.0)
+        assert np.all(np.diff(log_sf) <= 0.0)
+        np.testing.assert_allclose(np.exp(log_cdf) + np.exp(log_sf), 1.0, atol=1e-9)
+        assert np.isfinite(criterion.execute_statistic(sample))
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [
+        hyperbolic.AndersonDarlingHyperbolicGofStatistic,
+        hyperbolic.LiaoShimokawaHyperbolicGofStatistic,
+    ],
+)
+def test_log_probabilities_avoid_scipy_log_tail_and_ppf(monkeypatch, cls):
+    import time
+
+    def _forbid(*args, **kwargs):
+        raise AssertionError("Slow SciPy logcdf/logsf/ppf path must not be called")
+
+    genhyp = hyperbolic.hyperbolic_statistics.scipy_stats.genhyperbolic
+    orig_cdf = genhyp.cdf
+    orig_sf = genhyp.sf
+    calls = {"cdf": 0, "sf": 0}
+
+    def _counting_cdf(*args, **kwargs):
+        calls["cdf"] += 1
+        return orig_cdf(*args, **kwargs)
+
+    def _counting_sf(*args, **kwargs):
+        calls["sf"] += 1
+        return orig_sf(*args, **kwargs)
+
+    monkeypatch.setattr(genhyp, "logcdf", _forbid)
+    monkeypatch.setattr(genhyp, "logsf", _forbid)
+    monkeypatch.setattr(genhyp, "ppf", _forbid)
+    monkeypatch.setattr(genhyp, "cdf", _counting_cdf)
+    monkeypatch.setattr(genhyp, "sf", _counting_sf)
+
+    criterion = cls(parameters_for(cls, alpha=156.78, beta=1.79, delta=7.79, mu=0.414))
+    sample = np.linspace(0.05, 0.95, 1000)
+    # Warm up Numba compilation before timing the n=1000 evaluation.
+    criterion.execute_statistic(sample[:5])
+    calls["cdf"] = 0
+    calls["sf"] = 0
+
+    started = time.perf_counter()
+    result = criterion.execute_statistic(sample)
+    elapsed = time.perf_counter() - started
+
+    assert np.isfinite(result)
+    assert calls == {"cdf": 1, "sf": 1}
+    assert elapsed < 2.0
 
 
 def test_ad_does_not_subtract_cdf_from_one():
