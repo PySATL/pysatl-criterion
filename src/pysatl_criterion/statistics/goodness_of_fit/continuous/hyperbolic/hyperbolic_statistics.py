@@ -3,6 +3,7 @@ from __future__ import annotations
 from abc import ABC
 
 import numpy as np
+import scipy.special as scipy_special
 import scipy.stats as scipy_stats
 from typing_extensions import override
 
@@ -124,15 +125,46 @@ class AbstractHyperbolicGofStatistic(AbstractGoodnessOfFitStatistic, ABC):
         :param sorted_rvs: sample sorted in ascending order.
         :return: pair containing log-CDF and log-survival arrays.
         """
+        a = self.alpha * self.delta
+        b = self.beta * self.delta
         parameters = {
             "p": 1.0,
-            "a": self.alpha * self.delta,
-            "b": self.beta * self.delta,
+            "a": a,
+            "b": b,
             "loc": self.mu,
             "scale": self.delta,
         }
-        log_cdf = scipy_stats.genhyperbolic.logcdf(sorted_rvs, **parameters)
-        log_sf = scipy_stats.genhyperbolic.logsf(sorted_rvs, **parameters)
+        split = self.mu
+        if b != 0.0:
+            root = float(np.sqrt((1.0 + abs(b) / a) * ((a - abs(b)) / a)))
+            if root > 0.0:
+                d = a * root
+                b_over_d = (b / a) / root
+                with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+                    bessel_ratio = float(scipy_special.kve(2.0, d) / scipy_special.kve(1.0, d))
+                    mean = self.mu + self.delta * b_over_d * bessel_ratio
+                mode = self.mu + self.delta * b_over_d
+                split = mean if np.isfinite(mean) else (mode if np.isfinite(mode) else self.mu)
+
+        left = sorted_rvs <= split
+        log_cdf = np.empty(sorted_rvs.shape, dtype=np.float64)
+        log_sf = np.empty(sorted_rvs.shape, dtype=np.float64)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            if np.any(left):
+                cdf_left = np.asarray(
+                    scipy_stats.genhyperbolic.cdf(sorted_rvs[left], **parameters),
+                    dtype=np.float64,
+                )
+                log_cdf[left] = np.log(cdf_left)
+                log_sf[left] = np.log1p(-cdf_left)
+            if np.any(~left):
+                sf_right = np.asarray(
+                    scipy_stats.genhyperbolic.sf(sorted_rvs[~left], **parameters),
+                    dtype=np.float64,
+                )
+                log_sf[~left] = np.log(sf_right)
+                log_cdf[~left] = np.log1p(-sf_right)
+
         if (
             not np.all(np.isfinite(log_cdf))
             or not np.all(np.isfinite(log_sf))
@@ -140,7 +172,7 @@ class AbstractHyperbolicGofStatistic(AbstractGoodnessOfFitStatistic, ABC):
             or np.any(log_sf > 0)
         ):
             raise FloatingPointError("Hyperbolic log-tail evaluation failed or underflowed.")
-        return (np.asarray(log_cdf, dtype=np.float64), np.asarray(log_sf, dtype=np.float64))
+        return (log_cdf, log_sf)
 
 
 _EDF_STATISTICS = {
